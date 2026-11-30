@@ -10,7 +10,7 @@ JSON_OK = {
     "fornecedor": {"razao_social": "EMPRESA FORNECEDORA LTDA", "fantasia": "EMPRESA FORNECEDORA", "cnpj": "11222333000181"},
     "faturado": {"nome_completo": "CLIENTE EXEMPLO", "cpf": "52998224725"},
     "nota_fiscal": {"numero": "123456", "data_emissao": "21/09/2026"},
-    "itens": [{"descricao": "Óleo Diesel S10", "quantidade": "100,00"}],
+    "itens": [{"descricao": "Óleo Diesel S10", "quantidade": "100,00", "unidade": "L", "valor_unitario": "6,25"}],
     "parcelas": [{"numero": 1, "data_vencimento": "2026-10-21", "valor": 2500.0}],
     "valor_total": 2500.0,
     "despesas": [{"categoria": "manutencao e operacao", "subcategoria": "Combustíveis e Lubrificantes"}],
@@ -32,7 +32,10 @@ def test_extracao_sucesso(client, usar_gemini):
     assert dados["fornecedor"]["cnpj"] == "11.222.333/0001-81"
     assert dados["faturado"]["cpf"] == "529.982.247-25"
     assert dados["nota_fiscal"] == {"numero": "123456", "data_emissao": "2026-09-21"}
-    assert dados["itens"] == [{"descricao": "Óleo Diesel S10", "quantidade": 100.0}]
+    # Valor total do item ausente: calculado a partir de quantidade x valor unitário.
+    assert dados["itens"] == [
+        {"descricao": "Óleo Diesel S10", "quantidade": 100.0, "unidade": "L", "valor_unitario": 6.25, "valor_total": 625.0}
+    ]
     assert dados["valor_total"] == 2500.0
     assert dados["parcelas"] == [{"numero": 1, "data_vencimento": "2026-10-21", "valor": 2500.0}]
     assert dados["despesas"] == [{"categoria": "MANUTENÇÃO E OPERAÇÃO", "subcategoria": "Combustíveis e Lubrificantes"}]

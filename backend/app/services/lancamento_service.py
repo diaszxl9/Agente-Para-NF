@@ -105,10 +105,30 @@ def analisar(conn: Conexao, dados: NotaFiscalExtraida) -> AnaliseResponse:
     numero = dados.nota_fiscal.numero
     if fornecedor.id and numero:
         lancado = contas.buscar_movimento_da_nota(conn, "PAGAR", fornecedor.id, numero)
+        if lancado and dados.itens and not contas.contar_itens(conn, lancado):
+            # Já lançada, mas sem itens: o lançamento apenas registra os itens nela (nada mais é alterado).
+            return AnaliseResponse(
+                fornecedor=fornecedor, faturado=faturado, despesas=despesas, pendencias=[],
+                completar_itens_movimento_id=lancado,
+            )
         if lancado:
             pendencias.append(f"A nota fiscal nº {numero} deste fornecedor já foi lançada (movimento ID {lancado}).")
 
     return AnaliseResponse(fornecedor=fornecedor, faturado=faturado, despesas=despesas, pendencias=pendencias)
+
+
+def _completar_itens(conn: Conexao, movimento_id: int, dados: NotaFiscalExtraida) -> LancamentoResponse:
+    with conn:
+        contas.gravar_itens(conn, movimento_id, dados.itens)
+        movimento = contas.obter_movimento(conn, movimento_id)
+    return LancamentoResponse(
+        mensagem="Itens da nota registrados com sucesso.",
+        acoes=[
+            f"A nota já estava lançada (movimento ID {movimento_id}) sem os itens.",
+            f"{len(movimento.itens)} item(ns) da nota registrado(s); conta e parcelas não foram alteradas.",
+        ],
+        movimento=movimento,
+    )
 
 
 def _descricao_movimento(dados: NotaFiscalExtraida) -> str:
@@ -121,6 +141,8 @@ def _descricao_movimento(dados: NotaFiscalExtraida) -> str:
 
 def lancar(conn: Conexao, dados: NotaFiscalExtraida, reativar_inativos: bool) -> LancamentoResponse:
     analise = analisar(conn, dados)
+    if analise.completar_itens_movimento_id:
+        return _completar_itens(conn, analise.completar_itens_movimento_id, dados)
     if analise.pendencias:
         raise NegocioError("Não é possível lançar: " + " ".join(analise.pendencias))
 
@@ -191,8 +213,13 @@ def lancar(conn: Conexao, dados: NotaFiscalExtraida, reativar_inativos: bool) ->
                     ],
                 ),
             )
+            if dados.itens:
+                contas.gravar_itens(conn, movimento.id, dados.itens)
+                movimento = contas.obter_movimento(conn, movimento.id)
             acoes.append(f"Movimento (conta a pagar) criado (ID {movimento.id}).")
             acoes.append(f"{len(movimento.parcelas)} parcela(s) criada(s).")
+            if movimento.itens:
+                acoes.append(f"{len(movimento.itens)} item(ns) da nota registrado(s).")
     except ERROS_INTEGRIDADE as exc:
         # Outro lançamento concorrente criou o mesmo cadastro entre a análise e a gravação: nada foi gravado.
         raise NegocioError("Conflito ao gravar o lançamento (registro duplicado). Analise a nota novamente.", 409) from exc

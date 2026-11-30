@@ -18,7 +18,7 @@ REGRAS GERAIS
 5. Valores monetários e quantidades como números JSON (ponto decimal, sem separador de milhar, sem "R$"). Ex.: 2500.00
 6. CNPJ e CPF exatamente como aparecem no documento (com ou sem pontuação).
 7. "fornecedor" é o EMITENTE da nota (quem vendeu/prestou o serviço). "faturado" é o DESTINATÁRIO/TOMADOR (quem comprou).
-8. "itens" lista cada produto ou serviço da nota, com a descrição e a quantidade. Não inclua preços.
+8. "itens" lista TODOS os produtos ou serviços da nota, um por linha da nota, com descrição, quantidade, unidade (ex.: "UN", "L", "KG", "SC"), valor unitário e valor total do item, exatamente como impressos. Use null no que não constar.
 9. "parcelas" vem do bloco de fatura/duplicatas/cobrança. Se o documento não informar parcelas, retorne uma lista vazia.
 10. "valor_total" é o valor total da nota fiscal.
 
@@ -37,7 +37,7 @@ ESTRUTURA JSON OBRIGATÓRIA (todas as chaves sempre presentes)
   "fornecedor": {{"razao_social": string|null, "fantasia": string|null, "cnpj": string|null}},
   "faturado": {{"nome_completo": string|null, "cpf": string|null}},
   "nota_fiscal": {{"numero": string|null, "data_emissao": "AAAA-MM-DD"|null}},
-  "itens": [{{"descricao": string, "quantidade": number|null}}],
+  "itens": [{{"descricao": string, "quantidade": number|null, "unidade": string|null, "valor_unitario": number|null, "valor_total": number|null}}],
   "parcelas": [{{"numero": integer, "data_vencimento": "AAAA-MM-DD"|null, "valor": number|null}}],
   "valor_total": number|null,
   "despesas": [{{"categoria": string|null, "subcategoria": string|null}}]

@@ -7,6 +7,7 @@ import { JsonViewer } from "../components/JsonViewer";
 import { LancamentoNota } from "../components/LancamentoNota";
 import { Tabs } from "../components/Tabs";
 import { ApiError, mensagemDeErro } from "../services/api";
+import { definirChaveGemini, useChaveGemini } from "../services/geminiKey";
 import { CODIGO_CHAVE_RECUSADA, extrairNotaFiscal, obterLimites } from "../services/notaFiscalService";
 import type { ExtracaoResponse } from "../types/notaFiscal";
 
@@ -18,7 +19,7 @@ export function NotaFiscalPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ExtracaoResponse | null>(null);
   const [aba, setAba] = useState<Aba>("formatada");
-  const [geminiApiKey, setGeminiApiKey] = useState<string | null>(null);
+  const geminiApiKey = useChaveGemini();
   const [versaoChave, setVersaoChave] = useState(0);
   const [maxUploadMb, setMaxUploadMb] = useState(MAX_UPLOAD_MB_PADRAO);
 
@@ -49,7 +50,7 @@ export function NotaFiscalPage() {
     } catch (e) {
       setErro(mensagemDeErro(e));
       if (e instanceof ApiError && e.codigo === CODIGO_CHAVE_RECUSADA) {
-        setGeminiApiKey(null);
+        definirChaveGemini(null);
         setVersaoChave((v) => v + 1);
       }
     } finally {
@@ -66,7 +67,7 @@ export function NotaFiscalPage() {
         <h1>Extração de Dados de Nota Fiscal</h1>
       </header>
 
-      <GeminiApiKey key={versaoChave} disabled={processando} onChange={setGeminiApiKey} />
+      <GeminiApiKey key={versaoChave} disabled={processando} />
 
       <section className="card">
         <h2 className="card-title">Upload do PDF</h2>

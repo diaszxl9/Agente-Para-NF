@@ -21,7 +21,7 @@ import {
   listarPessoas,
 } from "../services/financeiroService";
 import type { Classificacao, Movimento, Pessoa, TipoMovimento } from "../types/financeiro";
-import { formatCurrency, formatDate } from "../utils/format";
+import { formatCurrency, formatDate, formatQuantity } from "../utils/format";
 
 type LinhaParcela = { data_vencimento: string; valor: string };
 
@@ -392,7 +392,7 @@ export function ContasPage({ tipo }: { tipo: TipoMovimento }) {
                     <td className="num">{formatCurrency(m.valor_total)}</td>
                     <td>
                       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAberto(aberto === m.id ? null : m.id)}>
-                        {m.parcelas.length} {aberto === m.id ? "▲" : "▼"}
+                        {m.parcelas.length}{m.itens?.length ? ` · ${m.itens.length} item(ns)` : ""} {aberto === m.id ? "▲" : "▼"}
                       </button>
                     </td>
                     <td><StatusBadge status={m.status} /></td>
@@ -439,6 +439,30 @@ export function ContasPage({ tipo }: { tipo: TipoMovimento }) {
                             ))}
                           </tbody>
                         </table>
+                        {m.itens?.length > 0 && (
+                          <table className="table table-inner">
+                            <thead>
+                              <tr>
+                                <th>Item da nota</th>
+                                <th className="num">Quantidade</th>
+                                <th className="num">Valor unit.</th>
+                                <th className="num">Valor total</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {m.itens.map((item) => (
+                                <tr key={item.numero}>
+                                  <td>{item.descricao}</td>
+                                  <td className="num nowrap">
+                                    {item.quantidade === null ? "—" : `${formatQuantity(item.quantidade)} ${item.unidade ?? ""}`}
+                                  </td>
+                                  <td className="num nowrap">{formatCurrency(item.valor_unitario) ?? "—"}</td>
+                                  <td className="num nowrap">{formatCurrency(item.valor_total) ?? "—"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
                       </td>
                     </tr>
                   )}

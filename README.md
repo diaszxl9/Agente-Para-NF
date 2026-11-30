@@ -104,10 +104,11 @@ Backend (`.env` na raiz, ou variáveis do serviço de hospedagem). Todas têm va
 | --- | --- |
 | `AUTH_USUARIO` / `AUTH_SENHA` | Credenciais de login (padrão: as de teste acima) |
 | `AUTH_SECRET` | Segredo que assina as sessões. **Defina em produção** (ex.: `openssl rand -hex 32`); sem ele, o segredo é derivado de `AUTH_USUARIO`/`AUTH_SENHA` (quem souber a senha consegue forjar sessões, e trocar a senha derruba as sessões abertas) |
-| `AUTH_SESSAO_HORAS` | Duração da sessão de login (padrão `8`) |
+| `AUTH_SESSAO_HORAS` | Duração da sessão de login (padrão `10`) |
 | `CORS_ORIGINS` | Origem(ns) do frontend, ex.: `https://meu-front.exemplo.com` |
 | `GEMINI_MODEL` | Modelo do Gemini usado na validação e na extração |
 | `GEMINI_TIMEOUT_SECONDS` / `GEMINI_TEMPO_MAXIMO_SECONDS` | Limite de cada chamada ao Gemini (padrão `120`) e da extração inteira, somando retentativas (padrão `240`). O frontend espera até 260 s; se aumentar o limite total, ajuste `EXTRACTION_TIMEOUT_MS` em `frontend/src/services/notaFiscalService.ts` |
+| `GEMINI_EMBEDDING_MODEL` / `GEMINI_EMBEDDING_DIMENSAO` / `RAG_TOP_K` | Consulta com RAG: modelo de embeddings (padrão `gemini-embedding-001`), tamanho dos vetores (padrão `768`) e quantos documentos vão como contexto ao LLM (padrão `10`) |
 | `GEMINI_MAX_TENTATIVAS` | Tentativas em erros 5xx transitórios do Gemini (padrão `1` = sem retentativas, 1 chamada por extração) |
 | `GEMINI_NIVEL_RACIOCINIO` | Raciocínio ("thinking") do modelo: `minimal`/`low`/`medium`/`high` (padrão `minimal`). Vazio = padrão do modelo; use vazio em modelos anteriores ao Gemini 3 |
 | `MAX_UPLOAD_MB`, `RATE_LIMIT_*`, `API_KEY` | Limites e proteção opcional, descritos abaixo |
@@ -153,24 +154,58 @@ volume real de uso (ex.: `100/hour` para lotes maiores).
 3. A resposta **nunca é confiada diretamente**: é parseada (sem nova tentativa automática se vier JSON inválido, para não consumir a cota do Gemini), validada com
    Pydantic e sanitizada (CNPJ/CPF, datas, números, textos). Categorias fora da lista são descartadas.
 4. Regras aplicadas no backend: campo não encontrado = `null`; sem parcelas informadas = 1 parcela com o valor total.
-5. Resposta: `{ dados, arquivo, modelo }`. O JSON de `dados` segue a estrutura do enunciado, com o
-   campo extra `subcategoria` em `despesas`.
+5. Resposta: `{ dados, arquivo, modelo }`. O JSON de `dados` segue a estrutura do enunciado, com os
+   campos extras `subcategoria` em `despesas` e `unidade`, `valor_unitario` e `valor_total` em cada item (sem o total
+   do item, ele é calculado por quantidade × valor unitário).
 
 ## Cadastros, contas e lançamento da nota
 
 O backend guarda os dados no PostgreSQL quando `DATABASE_URL` está definida (produção) ou, sem ela, num SQLite local
 (`DATABASE_PATH`; padrão `backend/data/financeiro.db`, criado sozinho na primeira requisição). Tabelas: `pessoas` (FORNECEDOR/CLIENTE/FATURADO, único por tipo + CPF/CNPJ), `classificacao`
 (RECEITA/DESPESA, única por tipo + descrição sem acento/caixa), `movimentocontas` (PAGAR/RECEBER), a ligação N:N
-`movimento_classificacao` e `parcelacontas` (cada parcela com vencimento, valor e situação).
+`movimento_classificacao`, `parcelacontas` (cada parcela com vencimento, valor e situação) e `itensnota` (cada item
+da nota lançada, com quantidade, unidade, valor unitário e valor total; aparecem ao expandir a conta na listagem).
 
 - **Nada é excluído.** Não existe DELETE: pessoas, classificações e movimentos são **inativados/reativados**.
-- Menu lateral: Extração de NF, Fornecedores, Clientes, Faturados, Tipos de Receita/Despesa, Contas a Pagar/Receber.
+- Menu lateral: Extração de NF, Fornecedores, Clientes, Faturados, Tipos de Receita/Despesa, Contas a Pagar/Receber e Consulta com RAG.
 - **Segunda etapa da extração:** depois de extrair, a tela consulta o banco (`POST /api/lancamentos/analisar`) e
   mostra, para fornecedor, faturado e cada despesa, se **EXISTE — ID** ou **NÃO EXISTE**. "Lançar registro"
   (`POST /api/lancamentos`) cria o que falta, o movimento (PAGAR) e as parcelas **numa única transação**: se algo
   falhar, nada fica gravado. Cadastros encontrados **inativos** não são duplicados: o lançamento só segue se o
   usuário confirmar a reativação. Parcela sem vencimento, falta de classificação, soma das parcelas diferente do
   total e nota já lançada bloqueiam o lançamento com a explicação na tela.
+
+## Consulta com RAG (Agente Inteligente)
+
+Menu **Agente Inteligente → Consulta com RAG**: o usuário digita uma pergunta sobre o banco (ex.: *"Qual o valor gasto
+em peças?"*) e o Gemini devolve uma resposta elaborada a partir dos dados recuperados. Dá para escolher **RAG
+Simples**, **RAG Embeddings** ou **Comparar os dois** (lado a lado, bom para os prints da entrega). Cada resposta
+mostra o contexto recuperado (documentos e pontuação).
+
+`POST /api/consultas/rag` com `{ "pergunta": "...", "modo": "simples" | "embeddings" }` e o header
+`X-Gemini-Api-Key` (`backend/app/services/rag_service.py`):
+
+1. **Base de conhecimento**: as tabelas viram documentos em texto: um por conta (fornecedor, nota, todos os itens
+   com quantidade e valores, classificação, parcelas e situação), um por **item** (todas as compras daquele produto
+   em todas as notas, com quantidade total, valor total e preço médio/mínimo/máximo), um **catálogo de todos os
+   itens**, um por pessoa, um por classificação, um por mês e uma visão geral. Os de resumo já trazem os totais, então
+   o LLM não precisa somar dezenas de valores. Documentos longos são divididos em partes de até 2.500 caracteres.
+   Quando a busca encontra algum item, o catálogo completo também vai para o contexto.
+2. **Recuperação**:
+   - **RAG Simples**: busca por palavras-chave com BM25, ignorando acento e caixa, com radical de plural
+     ("peças" casa "peça"). Sem embeddings.
+   - **RAG Embeddings**: cada documento vira um vetor (`gemini-embedding-001`) guardado na tabela `rag_embeddings`. Só
+     documentos novos ou alterados são recalculados (hash do texto), e a pergunta também é vetorizada. Os documentos
+     mais próximos por similaridade de cosseno vencem, o que encontra "combustível" ao perguntar por "diesel".
+3. **Geração**: os `RAG_TOP_K` documentos vão como contexto ao Gemini, instruído a responder só com base neles,
+   citar os documentos usados e dizer quando a informação não está no banco.
+
+Para ter dados de demonstração (grava no banco do `.env`, não use em produção):
+
+```powershell
+cd backend
+.venv\Scripts\python.exe -m scripts.popular_exemplo
+```
 
 ## Banco de dados (PostgreSQL + Prisma)
 

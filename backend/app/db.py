@@ -73,7 +73,31 @@ CREATE TABLE IF NOT EXISTS parcelacontas (
     UNIQUE (movimento_id, numero)
 );
 
+-- Itens (produtos/serviços) da nota fiscal lançada: quantidade, unidade e valores de cada linha da nota.
+CREATE TABLE IF NOT EXISTS itensnota (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    movimento_id   INTEGER NOT NULL REFERENCES movimentocontas (id),
+    numero         INTEGER NOT NULL CHECK (numero >= 1),
+    descricao      TEXT NOT NULL,
+    quantidade     REAL,
+    unidade        TEXT,
+    valor_unitario REAL,
+    valor_total    REAL,
+    UNIQUE (movimento_id, numero)
+);
+
+-- Cache dos embeddings da busca semântica (RAG). Cada linha é um "documento" montado a partir dos dados acima
+-- (uma conta, uma pessoa, uma classificação...). Só é recalculado quando o texto muda (hash) ou o modelo muda.
+CREATE TABLE IF NOT EXISTS rag_embeddings (
+    documento_id     TEXT PRIMARY KEY,         -- ex.: "movimento:12", "classificacao:3"
+    hash             TEXT NOT NULL,            -- SHA-256 do texto do documento
+    modelo           TEXT NOT NULL,            -- modelo e dimensão, ex.: "gemini-embedding-001/768"
+    vetor            TEXT NOT NULL,            -- lista de floats em JSON
+    data_atualizacao TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 CREATE INDEX IF NOT EXISTS ix_parcelacontas_movimento ON parcelacontas (movimento_id);
+CREATE INDEX IF NOT EXISTS ix_itensnota_movimento ON itensnota (movimento_id);
 CREATE INDEX IF NOT EXISTS ix_movimentocontas_tipo ON movimentocontas (tipo);
 CREATE INDEX IF NOT EXISTS ix_movimentocontas_nota ON movimentocontas (pessoa_id, numero_nota);
 """

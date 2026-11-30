@@ -22,12 +22,31 @@ class FakeGemini:
         self.erro = erro
         self.chamadas = 0
         self.ultimo_prompt = ""
+        self.lotes_embeddings: list[tuple[str, list[str]]] = []
 
     def validar_chave(self) -> bool:
         self.chamadas += 1
         if self.erro:
             raise self.erro
         return self.respostas.pop(0) == "valida"
+
+    modelo_embedding = "embedding-fake"
+    dimensao_embedding = 3
+
+    def gerar_texto(self, prompt: str) -> str:
+        self.chamadas += 1
+        self.ultimo_prompt = prompt
+        if self.erro:
+            raise self.erro
+        return self.respostas.pop(0) if self.respostas else "resposta do LLM"
+
+    def gerar_embeddings(self, textos: list[str], tarefa: str) -> list[list[float]]:
+        """Vetor "semântico" de brincadeira: presença de 3 temas no texto. Registra cada lote pedido."""
+        self.lotes_embeddings.append((tarefa, list(textos)))
+        if self.erro:
+            raise self.erro
+        temas = (("peca", "parafuso", "filtro"), ("diesel", "combust", "oleo"), ("receb", "venda", "cliente"))
+        return [[1.0 if any(p in t.lower() for p in tema) else 0.01 for tema in temas] for t in textos]
 
     def gerar_json(self, pdf_bytes: bytes, prompt: str) -> str:
         self.chamadas += 1
@@ -58,7 +77,7 @@ def banco_temporario(tmp_path, monkeypatch):
         conn = conectar()
         with conn:
             conn.execute(
-                "TRUNCATE movimento_classificacao, parcelacontas, movimentocontas, classificacao, pessoas "
+                "TRUNCATE rag_embeddings, itensnota, movimento_classificacao, parcelacontas, movimentocontas, classificacao, pessoas "
                 "RESTART IDENTITY CASCADE"
             )
         conn.close()

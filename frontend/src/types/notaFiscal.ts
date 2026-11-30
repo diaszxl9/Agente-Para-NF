@@ -17,6 +17,9 @@ export interface NotaFiscalInfo {
 export interface Item {
   descricao: string;
   quantidade: number | null;
+  unidade: string | null;
+  valor_unitario: number | null;
+  valor_total: number | null;
 }
 
 export interface Parcela {

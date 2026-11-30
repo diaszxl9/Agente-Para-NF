@@ -233,3 +233,57 @@ def test_nao_repete_503_se_o_prazo_nao_permite(servico, monkeypatch):
     with pytest.raises(GeminiError):
         servico.gerar_json(b"%PDF-", "p")
     assert len(chamadas) == 1
+
+
+def _erro_429(mensagem, atraso=None):
+    erro = {"code": 429, "message": mensagem, "status": "RESOURCE_EXHAUSTED"}
+    if atraso:
+        erro["details"] = [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": atraso}]
+    return errors.ClientError(429, {"error": erro})
+
+
+def test_429_por_minuto_espera_o_tempo_sugerido_e_tenta_de_novo(monkeypatch):
+    esperas, chamadas = [], []
+
+    def gerar(self, **kwargs):
+        chamadas.append(1)
+        if len(chamadas) == 1:
+            raise _erro_429("Quota exceeded for metric generate_content_free_tier_requests", "12s")
+        return _Resp("ok")
+
+    monkeypatch.setattr(gemini_service.genai, "Client", _FakeClient)
+    monkeypatch.setattr(_FakeModels, "generate_content", gerar)
+    monkeypatch.setattr(gemini_service.time, "sleep", esperas.append)
+    _FakeClient.result = None
+    servico = GeminiService(Settings(GEMINI_MAX_TENTATIVAS=2, _env_file=None), "chave-teste")
+    assert servico.gerar_texto("pergunta") == "ok"
+    assert esperas == [12.0] and len(chamadas) == 2
+
+
+def test_429_de_cota_diaria_nao_repete_e_explica(servico):
+    _FakeClient.result = _erro_429("Quota exceeded, quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier", "40s")
+    with pytest.raises(GeminiError) as info:
+        servico.gerar_texto("pergunta")
+    assert info.value.status_code == 429 and "DIÁRIA" in info.value.message
+
+
+def test_429_sem_tentativas_informa_quanto_esperar(monkeypatch):
+    monkeypatch.setattr(gemini_service.genai, "Client", _FakeClient)
+    _FakeClient.result = _erro_429("Quota exceeded per minute", "20s")
+    servico = GeminiService(Settings(GEMINI_MAX_TENTATIVAS=1, _env_file=None), "chave-teste")
+    with pytest.raises(GeminiError) as info:
+        servico.gerar_texto("pergunta")
+    assert info.value.status_code == 429 and "20 s" in info.value.message
+
+
+def test_registra_tokens_usados(servico):
+    from google.genai import types
+
+    resp = _Resp("resposta")
+    resp.usage_metadata = types.GenerateContentResponseUsageMetadata(
+        prompt_token_count=1200, candidates_token_count=150, thoughts_token_count=30, total_token_count=1380
+    )
+    _FakeClient.result = "resposta"
+    servico._get_client().models.generate_content = lambda **kw: resp
+    assert servico.gerar_texto("pergunta") == "resposta"
+    assert servico.uso["entrada"] == 1200 and servico.uso["total"] == 1380 and servico.uso["chamadas_llm"] == 1

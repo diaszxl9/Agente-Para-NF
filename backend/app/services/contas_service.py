@@ -6,6 +6,7 @@ Como em cadastros_service, nenhuma função faz commit: a transação é de quem
 from app.db import Conexao, Linha
 from app.schemas.financeiro import (
     ClassificacaoResumo,
+    ItemNotaOut,
     MovimentoBase,
     MovimentoIn,
     MovimentoOut,
@@ -47,6 +48,14 @@ def _movimento(conn: Conexao, row: Linha) -> MovimentoOut:
             (row["id"],),
         )
     ]
+    itens = [
+        ItemNotaOut(**dict(r))
+        for r in conn.execute(
+            "SELECT numero, descricao, quantidade, unidade, valor_unitario, valor_total FROM itensnota "
+            "WHERE movimento_id = ? ORDER BY numero",
+            (row["id"],),
+        )
+    ]
     return MovimentoOut(
         id=row["id"],
         tipo=row["tipo"],
@@ -60,6 +69,7 @@ def _movimento(conn: Conexao, row: Linha) -> MovimentoOut:
         data_cadastro=row["data_cadastro"],
         classificacoes=classificacoes,
         parcelas=parcelas,
+        itens=itens,
     )
 
 
@@ -188,6 +198,34 @@ def _colunas_movimento(dados: MovimentoBase) -> tuple:
         dados.data_emissao.isoformat() if dados.data_emissao else None,
         dados.descricao,
         round(dados.valor_total, 2),
+    )
+
+
+def contar_itens(conn: Conexao, movimento_id: int) -> int:
+    return conn.execute("SELECT COUNT(*) AS n FROM itensnota WHERE movimento_id = ?", (movimento_id,)).fetchone()["n"]
+
+
+def gravar_itens(conn: Conexao, movimento_id: int, itens: list) -> None:
+    """Itens da nota fiscal (descrição, quantidade, unidade e valores), na ordem em que aparecem na nota.
+
+    Sem valor total do item, mas com quantidade e valor unitário, o total é calculado.
+    """
+
+    def total(item) -> float | None:
+        if item.valor_total is not None:
+            return item.valor_total
+        if item.quantidade is not None and item.valor_unitario is not None:
+            return round(item.quantidade * item.valor_unitario, 2)
+        return None
+
+    conn.executemany(
+        "INSERT INTO itensnota (movimento_id, numero, descricao, quantidade, unidade, valor_unitario, valor_total) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (movimento_id, i, item.descricao[:500], item.quantidade, (item.unidade or None) and item.unidade[:20],
+             item.valor_unitario, total(item))
+            for i, item in enumerate(itens, start=1)
+        ],
     )
 
 

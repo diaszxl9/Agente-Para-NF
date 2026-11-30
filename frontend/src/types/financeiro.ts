@@ -57,6 +57,17 @@ export interface Movimento {
   data_cadastro: string;
   classificacoes: { id: number; descricao: string; status: Status }[];
   parcelas: Parcela[];
+  // Itens da nota fiscal (somente contas lançadas a partir de uma nota).
+  itens: ItemNota[];
+}
+
+export interface ItemNota {
+  numero: number;
+  descricao: string;
+  quantidade: number | null;
+  unidade: string | null;
+  valor_unitario: number | null;
+  valor_total: number | null;
 }
 
 export interface MovimentoForm {
@@ -97,6 +108,8 @@ export interface AnaliseResponse {
   faturado: ConsultaPessoa | null;
   despesas: ConsultaClassificacao[];
   pendencias: string[];
+  // Nota já lançada sem itens: o lançamento só registra os itens nessa conta.
+  completar_itens_movimento_id: number | null;
 }
 
 export interface LancamentoResponse {

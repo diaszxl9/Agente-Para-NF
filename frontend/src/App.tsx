@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./components/Icon";
 import { ClassificacoesPage } from "./pages/Classificacoes";
+import { ConsultaRagPage } from "./pages/ConsultaRag";
 import { ContasPage } from "./pages/Contas";
 import { LoginPage } from "./pages/Login";
 import { NotaFiscalPage } from "./pages/NotaFiscal";
 import { PessoasPage } from "./pages/Pessoas";
+import { definirChaveGemini } from "./services/geminiKey";
 import { encerrarSessao, obterSessao, observarSessao } from "./services/session";
 
 interface Rota {
@@ -23,6 +25,7 @@ const ROTAS: Rota[] = [
   { id: "despesas", label: "Tipos de Despesa", icon: "tag", grupo: "Classificação" },
   { id: "pagar", label: "Contas a Pagar", icon: "arrowUp", grupo: "Financeiro" },
   { id: "receber", label: "Contas a Receber", icon: "arrowDown", grupo: "Financeiro" },
+  { id: "consulta", label: "Consulta com RAG", icon: "search", grupo: "Agente Inteligente" },
 ];
 
 function rotaAtual(): string {
@@ -57,6 +60,11 @@ export default function App() {
   const [menuAberto, setMenuAberto] = useState(false);
 
   useEffect(() => observarSessao(setSessao), []);
+
+  // Sem sessão (Sair ou expirada), a Gemini API Key validada é descartada.
+  useEffect(() => {
+    if (!sessao) definirChaveGemini(null);
+  }, [sessao]);
 
   useEffect(() => {
     const aoMudar = () => {
@@ -118,7 +126,11 @@ export default function App() {
         <div hidden={rota !== "extracao"}>
           <NotaFiscalPage />
         </div>
-        {rota !== "extracao" && <Pagina rota={rota} />}
+        {/* A consulta também fica montada: a API Key e as respostas continuam ao voltar para ela. */}
+        <div hidden={rota !== "consulta"}>
+          <ConsultaRagPage />
+        </div>
+        {rota !== "extracao" && rota !== "consulta" && <Pagina rota={rota} />}
       </main>
     </div>
   );

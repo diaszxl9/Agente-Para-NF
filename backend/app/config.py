@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     GEMINI_MAX_TENTATIVAS: int = 1  
     GEMINI_NIVEL_RACIOCINIO: str = "minimal"
     GEMINI_TEMPO_MAXIMO_SECONDS: int = 240
+    # RAG com embeddings: modelo de embeddings do Gemini e tamanho dos vetores guardados no banco.
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+    GEMINI_EMBEDDING_DIMENSAO: int = 768
+    # Quantos documentos do banco vão como contexto para o LLM em cada consulta RAG.
+    RAG_TOP_K: int = 10
 
     API_KEY: str = ""
 
@@ -43,6 +48,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_EXTRACAO: str = "5/minute"
     RATE_LIMIT_LOGIN: str = "10/minute"
     RATE_LIMIT_VALIDACAO: str = "20/minute"
+    RATE_LIMIT_CONSULTA: str = "15/minute"
 
     @property
     def cors_origins_list(self) -> list[str]:

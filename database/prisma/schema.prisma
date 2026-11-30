@@ -91,6 +91,7 @@ model MovimentoContas {
   faturado       Pessoa?                  @relation("PessoaFaturada", fields: [faturado_id], references: [id])
   classificacoes MovimentoClassificacao[]
   parcelas       ParcelaContas[]
+  itens          ItemNota[]
 
   @@index([tipo])
   @@index([pessoa_id, numero_nota])
@@ -123,4 +124,38 @@ model ParcelaContas {
 
   @@unique([movimento_id, numero])
   @@map("parcelacontas")
+}
+
+/// Itens (produtos/serviços) da nota fiscal lançada, com quantidade, unidade e valores.
+model ItemNota {
+  id             Int              @id @default(autoincrement())
+  movimento_id   Int
+  numero         Int
+  descricao      String           @db.VarChar(500)
+  quantidade     Decimal?         @db.Decimal(18, 4)
+  unidade        String?          @db.VarChar(20)
+  valor_unitario Decimal?         @db.Decimal(18, 4)
+  valor_total    Decimal?         @db.Decimal(14, 2)
+
+  movimento MovimentoContas @relation(fields: [movimento_id], references: [id])
+
+  @@unique([movimento_id, numero])
+  @@index([movimento_id])
+  @@map("itensnota")
+}
+
+/// Cache dos embeddings da busca semântica (RAG). Cada linha é um "documento" montado a partir das tabelas acima
+/// (uma conta, uma pessoa, uma classificação...). Só é recalculado quando o texto (hash) ou o modelo muda.
+model RagEmbedding {
+  /// Ex.: "movimento:12", "classificacao:3".
+  documento_id     String   @id @db.VarChar(80)
+  /// SHA-256 do texto do documento.
+  hash             String   @db.VarChar(64)
+  /// Modelo e dimensão, ex.: "gemini-embedding-001/768".
+  modelo           String   @db.VarChar(120)
+  /// Lista de floats em JSON.
+  vetor            String
+  data_atualizacao DateTime @default(now()) @db.Timestamptz(0)
+
+  @@map("rag_embeddings")
 }

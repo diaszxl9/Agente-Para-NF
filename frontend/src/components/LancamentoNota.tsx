@@ -103,7 +103,9 @@ export function LancamentoNota({ dados }: { dados: NotaFiscalExtraida }) {
   const inativos = analise
     ? [analise.fornecedor, analise.faturado, ...analise.despesas].filter((c) => c?.acao === "REATIVAR").length
     : 0;
-  const podeLancar = !!analise && analise.pendencias.length === 0 && (inativos === 0 || reativar) && !analisando;
+  const completarItens = analise?.completar_itens_movimento_id ?? null;
+  const podeLancar =
+    !!analise && analise.pendencias.length === 0 && (completarItens !== null || inativos === 0 || reativar) && !analisando;
 
   return (
     <section className="card">
@@ -207,7 +209,17 @@ export function LancamentoNota({ dados }: { dados: NotaFiscalExtraida }) {
             </div>
           )}
 
-          {inativos > 0 && (
+          {completarItens !== null && (
+            <div className="alert alert-warning" role="status">
+              <Icon name="alert" />
+              <span>
+                Esta nota já foi lançada (movimento ID {completarItens}), mas sem os itens. O botão abaixo apenas registra
+                os {nota.itens.length} item(ns) nessa conta, sem criar outra nem alterar as parcelas.
+              </span>
+            </div>
+          )}
+
+          {inativos > 0 && completarItens === null && (
             <label className="check-row">
               <input type="checkbox" checked={reativar} onChange={(e) => setReativar(e.target.checked)} />
               Reativar {inativos === 1 ? "o cadastro inativo encontrado" : `os ${inativos} cadastros inativos encontrados`} e
@@ -216,7 +228,13 @@ export function LancamentoNota({ dados }: { dados: NotaFiscalExtraida }) {
           )}
 
           <button type="button" className="btn btn-primary btn-block" disabled={!podeLancar || lancando} onClick={lancar}>
-            {lancando ? <><span className="spinner" aria-hidden="true" /> LANÇANDO...</> : "LANÇAR REGISTRO"}
+            {lancando ? (
+              <><span className="spinner" aria-hidden="true" /> LANÇANDO...</>
+            ) : completarItens !== null ? (
+              "REGISTRAR ITENS DA NOTA"
+            ) : (
+              "LANÇAR REGISTRO"
+            )}
           </button>
         </>
       )}

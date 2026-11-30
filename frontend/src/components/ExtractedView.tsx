@@ -57,6 +57,9 @@ export function ExtractedView({ dados }: { dados: NotaFiscalExtraida }) {
                 <tr>
                   <th>Descrição</th>
                   <th className="num">Quantidade</th>
+                  <th>Unid.</th>
+                  <th className="num">Valor Unit.</th>
+                  <th className="num">Valor Total</th>
                 </tr>
               </thead>
               <tbody>
@@ -64,6 +67,9 @@ export function ExtractedView({ dados }: { dados: NotaFiscalExtraida }) {
                   <tr key={i}>
                     <td>{item.descricao}</td>
                     <td className="num">{formatQuantity(item.quantidade) ?? <span className="muted">—</span>}</td>
+                    <td>{item.unidade ?? <span className="muted">—</span>}</td>
+                    <td className="num nowrap">{formatCurrency(item.valor_unitario) ?? <span className="muted">—</span>}</td>
+                    <td className="num nowrap">{formatCurrency(item.valor_total) ?? <span className="muted">—</span>}</td>
                   </tr>
                 ))}
               </tbody>

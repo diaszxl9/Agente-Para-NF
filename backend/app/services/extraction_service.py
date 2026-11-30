@@ -101,7 +101,20 @@ def montar_resultado(raw: GeminiRawResponse, categorias: dict[str, list[str]]) -
             continue
         descricao = clean_text(entry.get("descricao"), 500)
         if descricao:
-            itens.append(Item(descricao=descricao, quantidade=parse_number(entry.get("quantidade"), 4)))
+            quantidade = parse_number(entry.get("quantidade"), 4)
+            unitario = parse_number(entry.get("valor_unitario"), 4)
+            total_item = parse_number(entry.get("valor_total"), 2)
+            if total_item is None and quantidade is not None and unitario is not None:
+                total_item = round(quantidade * unitario, 2)
+            itens.append(
+                Item(
+                    descricao=descricao,
+                    quantidade=quantidade,
+                    unidade=clean_text(entry.get("unidade"), 20),
+                    valor_unitario=unitario,
+                    valor_total=total_item,
+                )
+            )
 
     valor_total = parse_number(raw.valor_total, 2)
 

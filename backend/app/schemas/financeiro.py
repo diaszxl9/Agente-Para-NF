@@ -160,6 +160,15 @@ class ParcelaOut(BaseModel):
     situacao: SituacaoParcela
 
 
+class ItemNotaOut(BaseModel):
+    numero: int
+    descricao: str
+    quantidade: float | None
+    unidade: str | None
+    valor_unitario: float | None
+    valor_total: float | None
+
+
 class MovimentoOut(BaseModel):
     id: int
     tipo: TipoMovimento
@@ -173,6 +182,8 @@ class MovimentoOut(BaseModel):
     data_cadastro: DataHora
     classificacoes: list[ClassificacaoResumo]
     parcelas: list[ParcelaOut]
+    # Itens da nota fiscal (somente contas lançadas a partir de uma nota).
+    itens: list[ItemNotaOut] = []
 
 
 # ---------- Segunda etapa: análise e lançamento da nota extraída ----------
@@ -204,6 +215,9 @@ class AnaliseResponse(BaseModel):
     despesas: list[ConsultaClassificacao]
     # Problemas que impedem o lançamento (ex.: parcela sem vencimento). Vazio = pode lançar.
     pendencias: list[str]
+    # Nota já lançada SEM itens (ex.: lançada antes de os itens serem gravados): o lançamento só completa os itens
+    # dessa conta, sem criar outra.
+    completar_itens_movimento_id: int | None = None
 
 
 class LancamentoRequest(BaseModel):

@@ -1123,3 +1123,146 @@ input:focus-visible {
     flex-direction: column;
   }
 }
+
+/* ---------- Consulta com RAG ---------- */
+.rag-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rag-pergunta {
+  resize: vertical;
+  min-height: 84px;
+  font: inherit;
+}
+
+.rag-exemplo {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.rag-exemplo:hover:not(:disabled) {
+  border-color: #c9c5fb;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.rag-pergunta-feita {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+}
+
+.rag-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.rag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  align-items: start;
+}
+
+.rag-card .card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+}
+
+.rag-modo {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.rag-modo-simples {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.rag-modo-embeddings {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.rag-resposta {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.rag-resposta p,
+.rag-resposta ul {
+  margin: 0 0 10px;
+}
+
+.rag-resposta ul {
+  padding-left: 22px;
+}
+
+.rag-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rag-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rag-docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rag-doc {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+}
+
+.rag-doc-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.rag-doc pre {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+@media (max-width: 900px) {
+  .rag-grid {
+    grid-template-columns: 1fr;
+  }
+}

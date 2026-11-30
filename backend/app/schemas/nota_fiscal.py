@@ -22,6 +22,9 @@ class NotaFiscalInfo(BaseModel):
 class Item(BaseModel):
     descricao: str
     quantidade: float | None = None
+    unidade: str | None = None
+    valor_unitario: float | None = None
+    valor_total: float | None = None
 
 
 class Parcela(BaseModel):
