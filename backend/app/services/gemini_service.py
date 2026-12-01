@@ -21,8 +21,9 @@ _ESPERA_MAXIMA_429_S = 30.0
 
 # Erros transitórios do lado do Google (ex.: 503 "high demand"): vale tentar de novo.
 _CODIGOS_TRANSITORIOS = {500, 502, 503, 504}
-_ESPERA_INICIAL_S = 1.0
-_ESPERA_MAXIMA_S = 8.0
+# Picos de demanda do Google duram segundos a minutos: esperas de 2 s, 4 s, 8 s... (até 10 s) entre as tentativas.
+_ESPERA_INICIAL_S = 2.0
+_ESPERA_MAXIMA_S = 10.0
 
 
 class GeminiError(Exception):
@@ -38,6 +39,8 @@ class GeminiError(Exception):
 
 # Enviado ao frontend quando o Gemini recusa a chave durante a extração.
 CODIGO_CHAVE_RECUSADA = "gemini_api_key_recusada"
+# O modelo continuou indisponível (5xx, ex.: 503 "high demand") depois de todas as tentativas.
+CODIGO_SOBRECARGA = "gemini_sobrecarregado"
 
 # A validação só consulta os metadados do modelo: resposta rápida e sem consumo de tokens.
 _TIMEOUT_VALIDACAO_MS = 15_000
@@ -79,6 +82,11 @@ class GeminiService:
 
     def __init__(self, settings: Settings, api_key: str):
         self.model = settings.GEMINI_MODEL
+        reserva = settings.GEMINI_MODELO_RESERVA.strip()
+        # Usado só quando o modelo principal segue sobrecarregado (5xx) depois das retentativas.
+        self.modelo_reserva = reserva if reserva and reserva != self.model else None
+        # Modelo que efetivamente respondeu na última geração (o principal ou o reserva).
+        self.modelo_usado = self.model
         self.modelo_embedding = settings.GEMINI_EMBEDDING_MODEL
         self.dimensao_embedding = settings.GEMINI_EMBEDDING_DIMENSAO
         self._api_key = api_key
@@ -101,7 +109,7 @@ class GeminiService:
             self.uso["total"] += meta.total_token_count or 0
             logger.info(
                 "Gemini %s: tokens entrada=%s saida=%s raciocinio=%s total=%s",
-                self.model, meta.prompt_token_count, meta.candidates_token_count, meta.thoughts_token_count,
+                self.modelo_usado, meta.prompt_token_count, meta.candidates_token_count, meta.thoughts_token_count,
                 meta.total_token_count,
             )
 
@@ -200,6 +208,13 @@ class GeminiService:
                 if exc.code == 400:
                     # O detalhe do Google fica só no log do servidor (pode expor informações internas).
                     raise GeminiError(f"{erro_400} Veja o motivo no log do backend.", 422) from exc
+                if exc.code in _CODIGOS_TRANSITORIOS:
+                    raise GeminiError(
+                        f"O modelo '{modelo}' do Gemini está sobrecarregado no momento (alta demanda no Google, "
+                        f"HTTP {exc.code}). Tente novamente em alguns minutos.",
+                        503,
+                        codigo=CODIGO_SOBRECARGA,
+                    ) from exc
                 raise GeminiError(
                     f"O serviço de IA está indisponível no momento (HTTP {exc.code}). Tente novamente.", 502
                 ) from exc
@@ -212,25 +227,65 @@ class GeminiService:
                 raise GeminiError("Não foi possível se comunicar com o serviço de IA.", 502) from exc
         raise GeminiError("O serviço de IA está indisponível no momento. Tente novamente.", 502)  # pragma: no cover
 
+    def _gerar_conteudo(
+        self,
+        contents: object,
+        config: Callable[[int, types.ThinkingConfig | None], types.GenerateContentConfig],
+        *,
+        erro_400: str,
+        operacao: str,
+    ) -> types.GenerateContentResponse:
+        """generate_content no modelo principal; se ele seguir sobrecarregado (5xx), tenta no modelo reserva.
+
+        `config` recebe o timeout (ms) e o thinking. O nível de raciocínio (GEMINI_NIVEL_RACIOCINIO) só vale para o
+        modelo principal: modelos anteriores ao Gemini 3 não aceitam thinking_level, então o reserva usa o padrão.
+        """
+        client = self._get_client()
+
+        def chamar(modelo: str, thinking: types.ThinkingConfig | None) -> types.GenerateContentResponse:
+            return self._chamar(
+                lambda timeout_ms: client.models.generate_content(
+                    model=modelo, contents=contents, config=config(timeout_ms, thinking)
+                ),
+                modelo=modelo,
+                erro_400=erro_400,
+                operacao=operacao,
+            )
+
+        try:
+            response = chamar(self.model, self._thinking)
+            self.modelo_usado = self.model
+        except GeminiError as exc:
+            if exc.codigo != CODIGO_SOBRECARGA or not self.modelo_reserva:
+                raise
+            logger.warning(
+                "Modelo %s sobrecarregado na %s: tentando o modelo reserva %s.", self.model, operacao, self.modelo_reserva
+            )
+            try:
+                response = chamar(self.modelo_reserva, None)
+            except GeminiError as exc_reserva:
+                # Reserva também sobrecarregado: mostra o erro do principal. Outros erros (ex.: modelo reserva
+                # inexistente) aparecem como são, para o problema de configuração ficar visível.
+                if exc_reserva.codigo == CODIGO_SOBRECARGA:
+                    raise exc from exc_reserva
+                raise
+            self.modelo_usado = self.modelo_reserva
+        self._registrar_uso(response)
+        return response
+
     def gerar_json(self, pdf_bytes: bytes, prompt: str) -> str:
         """Envia o PDF + prompt e devolve o texto bruto retornado pela IA."""
-        client = self._get_client()
-        response = self._chamar(
-            lambda timeout_ms: client.models.generate_content(
-                model=self.model,
-                contents=[types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"), prompt],
-                config=types.GenerateContentConfig(
-                    temperature=0,
-                    response_mime_type="application/json",
-                    thinking_config=self._thinking,
-                    http_options=types.HttpOptions(timeout=timeout_ms),
-                ),
+        response = self._gerar_conteudo(
+            [types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"), prompt],
+            lambda timeout_ms, thinking: types.GenerateContentConfig(
+                temperature=0,
+                response_mime_type="application/json",
+                thinking_config=thinking,
+                http_options=types.HttpOptions(timeout=timeout_ms),
             ),
-            modelo=self.model,
             erro_400="O Gemini não conseguiu processar este PDF.",
             operacao="extração",
         )
-        self._registrar_uso(response)
         text = response.text
         if not text or not text.strip():
             raise GeminiError("O Gemini não retornou conteúdo para este documento.", 502)
@@ -238,23 +293,17 @@ class GeminiService:
 
     def gerar_texto(self, prompt: str) -> str:
         """Resposta em texto livre (consulta RAG): o prompt já traz a pergunta e o contexto recuperado do banco."""
-        client = self._get_client()
-        response = self._chamar(
-            lambda timeout_ms: client.models.generate_content(
-                model=self.model,
-                contents=prompt,
-                # Sem "temperature": nos modelos Gemini 3 o Google recomenda o valor padrão (valores baixos podem
-                # causar respostas repetitivas/em loop). A fidelidade vem do prompt: responder só com o contexto.
-                config=types.GenerateContentConfig(
-                    thinking_config=self._thinking,
-                    http_options=types.HttpOptions(timeout=timeout_ms),
-                ),
+        response = self._gerar_conteudo(
+            prompt,
+            # Sem "temperature": nos modelos Gemini 3 o Google recomenda o valor padrão (valores baixos podem
+            # causar respostas repetitivas/em loop). A fidelidade vem do prompt: responder só com o contexto.
+            lambda timeout_ms, thinking: types.GenerateContentConfig(
+                thinking_config=thinking,
+                http_options=types.HttpOptions(timeout=timeout_ms),
             ),
-            modelo=self.model,
             erro_400="O Gemini não conseguiu processar a pergunta.",
             operacao="consulta",
         )
-        self._registrar_uso(response)
         text = response.text
         if not text or not text.strip():
             raise GeminiError(f"O Gemini não retornou uma resposta para esta pergunta ({_motivo_vazio(response)}).", 502)

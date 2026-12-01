@@ -169,5 +169,5 @@ def extrair_nota_fiscal(
     return ExtracaoResponse(
         dados=montar_resultado(raw, categorias),
         arquivo=ArquivoInfo(nome=nome_arquivo, tamanho_bytes=len(pdf_bytes)),
-        modelo=gemini.model,
+        modelo=gemini.modelo_usado,
     )

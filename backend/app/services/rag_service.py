@@ -40,6 +40,7 @@ _LIMITE_ITENS_RESUMO = 15
 
 class LLM(Protocol):
     model: str
+    modelo_usado: str
     modelo_embedding: str
     dimensao_embedding: int
 
@@ -623,7 +624,7 @@ def consultar(conn: Conexao, llm: LLM, pergunta: str, modo: Modo, top_k: int) ->
     return ResultadoConsulta(
         modo=modo,
         resposta=resposta,
-        modelo=llm.model if modo == "simples" else f"{llm.model} + {llm.modelo_embedding}",
+        modelo=llm.modelo_usado if modo == "simples" else f"{llm.modelo_usado} + {llm.modelo_embedding}",
         recuperados=recuperados,
         total_documentos=len(docs),
         embeddings_gerados=gerados,

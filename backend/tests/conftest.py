@@ -16,6 +16,7 @@ PDF_MINIMO = b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\
 
 class FakeGemini:
     model = "gemini-fake"
+    modelo_usado = "gemini-fake"
 
     def __init__(self, respostas: list[str] | None = None, erro: GeminiError | None = None):
         self.respostas = list(respostas or [])
