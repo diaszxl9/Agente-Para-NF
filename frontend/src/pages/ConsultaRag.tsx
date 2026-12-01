@@ -151,19 +151,20 @@ export function ConsultaRagPage() {
     setConsultando(true);
     setResultados([]);
     setPerguntaFeita(texto);
-    const respostas = await Promise.all(
-      modos.map(async (modo): Promise<Resultado> => {
-        try {
-          return { modo, ok: true, dados: await consultarRag(texto, modo, geminiApiKey) };
-        } catch (e) {
-          if (e instanceof ApiError && e.codigo === CODIGO_CHAVE_RECUSADA) {
-            definirChaveGemini(null);
-            setVersaoChave((v) => v + 1);
-          }
-          return { modo, ok: false, erro: mensagemDeErro(e) };
+    // Uma consulta de cada vez (nunca em paralelo): no plano gratuito do Gemini, chamadas simultâneas estouram o
+    // limite de requisições por minuto.
+    const respostas: Resultado[] = [];
+    for (const modo of modos) {
+      try {
+        respostas.push({ modo, ok: true, dados: await consultarRag(texto, modo, geminiApiKey) });
+      } catch (e) {
+        if (e instanceof ApiError && e.codigo === CODIGO_CHAVE_RECUSADA) {
+          definirChaveGemini(null);
+          setVersaoChave((v) => v + 1);
         }
-      }),
-    );
+        respostas.push({ modo, ok: false, erro: mensagemDeErro(e) });
+      }
+    }
     setResultados(respostas);
     setConsultando(false);
   }

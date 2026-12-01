@@ -111,7 +111,6 @@ Backend (`.env` na raiz, ou variáveis do serviço de hospedagem). Todas têm va
 | `GEMINI_EMBEDDING_MODEL` / `GEMINI_EMBEDDING_DIMENSAO` / `RAG_TOP_K` | Consulta com RAG: modelo de embeddings (padrão `gemini-embedding-001`), tamanho dos vetores (padrão `768`) e quantos documentos vão como contexto ao LLM (padrão `10`) |
 | `GEMINI_MAX_TENTATIVAS` | Tentativas em erros 5xx transitórios do Gemini (padrão `1` = sem retentativas, 1 chamada por extração) |
 | `GEMINI_NIVEL_RACIOCINIO` | Raciocínio ("thinking") do modelo: `minimal`/`low`/`medium`/`high` (padrão `minimal`). Vazio = padrão do modelo; use vazio em modelos anteriores ao Gemini 3 |
-| `GEMINI_MODELO_RESERVA` | Modelo usado na extração e na consulta quando o `GEMINI_MODEL` continua sobrecarregado (503 "high demand") depois das tentativas (padrão `gemini-2.5-flash`; vazio = desligado). Roda sem `GEMINI_NIVEL_RACIOCINIO` |
 | `MAX_UPLOAD_MB`, `RATE_LIMIT_*`, `API_KEY` | Limites e proteção opcional, descritos abaixo |
 | `DATABASE_URL` | PostgreSQL (ex.: Render), `postgresql://usuario:senha@host:5432/banco`. Vazio = SQLite local (`DATABASE_PATH`). Veja [Banco de dados](#banco-de-dados-postgresql--prisma) |
 

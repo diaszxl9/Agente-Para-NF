@@ -37,9 +37,7 @@ def servico(monkeypatch):
     monkeypatch.setattr(gemini_service.genai, "Client", _FakeClient)
     monkeypatch.setattr(gemini_service.time, "sleep", lambda _s: None)
     # Retentativas ligadas aqui para testar a lógica; o padrão é 1 (sem retentativas).
-    return GeminiService(
-        Settings(GEMINI_MODEL="modelo-x", GEMINI_MAX_TENTATIVAS=4, GEMINI_MODELO_RESERVA="", _env_file=None), "chave-teste"
-    )
+    return GeminiService(Settings(GEMINI_MODEL="modelo-x", GEMINI_MAX_TENTATIVAS=4, _env_file=None), "chave-teste")
 
 
 def test_envia_pdf_inline_com_json_e_temperatura_zero(servico):
@@ -67,7 +65,7 @@ def test_padrao_faz_uma_unica_chamada_em_503(monkeypatch):
     monkeypatch.setattr(gemini_service.genai, "Client", _FakeClient)
     monkeypatch.setattr(_FakeModels, "generate_content", gerar)
     _FakeClient.result = None
-    servico = GeminiService(Settings(GEMINI_MODELO_RESERVA="", _env_file=None), "chave-teste")
+    servico = GeminiService(Settings(_env_file=None), "chave-teste")
     with pytest.raises(GeminiError):
         servico.gerar_json(b"%PDF-", "p")
     assert len(chamadas) == 1
@@ -75,7 +73,7 @@ def test_padrao_faz_uma_unica_chamada_em_503(monkeypatch):
 
 @pytest.mark.parametrize(
     "codigo, status",
-    [(429, 429), (401, 502), (403, 502), (404, 502), (400, 422), (500, 503)],
+    [(429, 429), (401, 502), (403, 502), (404, 502), (400, 422), (500, 502)],
 )
 def test_mapeia_erros_da_api(servico, codigo, status):
     cls = errors.ClientError if codigo < 500 else errors.ServerError
@@ -176,8 +174,7 @@ def test_503_persistente_esgota_tentativas(servico, monkeypatch):
     monkeypatch.setattr(_FakeModels, "generate_content", gerar)
     with pytest.raises(GeminiError) as info:
         servico.gerar_json(b"%PDF-", "p")
-    assert info.value.status_code == 503
-    assert info.value.codigo == gemini_service.CODIGO_SOBRECARGA
+    assert info.value.status_code == 502
     assert len(chamadas) == 4
 
 
@@ -245,22 +242,64 @@ def _erro_429(mensagem, atraso=None):
     return errors.ClientError(429, {"error": erro})
 
 
-def test_429_por_minuto_espera_o_tempo_sugerido_e_tenta_de_novo(monkeypatch):
+class _Embedding:
+    def __init__(self, values):
+        self.values = values
+
+
+class _RespEmbeddings:
+    def __init__(self, n):
+        self.embeddings = [_Embedding([0.1, 0.2]) for _ in range(n)]
+
+
+def test_429_por_minuto_nos_embeddings_espera_o_tempo_sugerido_e_tenta_de_novo(monkeypatch):
+    esperas, chamadas = [], []
+
+    def embed(self, **kwargs):
+        chamadas.append(1)
+        if len(chamadas) == 1:
+            raise _erro_429("Quota exceeded for metric embed_content_free_tier_requests", "12s")
+        return _RespEmbeddings(len(kwargs["contents"]))
+
+    monkeypatch.setattr(gemini_service.genai, "Client", _FakeClient)
+    monkeypatch.setattr(_FakeModels, "embed_content", embed, raising=False)
+    monkeypatch.setattr(gemini_service.time, "sleep", esperas.append)
+    _FakeClient.result = None
+    servico = GeminiService(Settings(GEMINI_MAX_TENTATIVAS=2, _env_file=None), "chave-teste")
+    assert servico.gerar_embeddings(["a", "b"], "RETRIEVAL_DOCUMENT") == [[0.1, 0.2], [0.1, 0.2]]
+    assert esperas == [12.0] and len(chamadas) == 2
+
+
+@pytest.mark.parametrize("operacao", ["extracao", "consulta"])
+def test_429_por_minuto_na_extracao_e_consulta_nao_repete(monkeypatch, operacao):
+    """Como antes do RAG: um 429 não gera novas chamadas (não gasta mais da cota por minuto)."""
     esperas, chamadas = [], []
 
     def gerar(self, **kwargs):
         chamadas.append(1)
-        if len(chamadas) == 1:
-            raise _erro_429("Quota exceeded for metric generate_content_free_tier_requests", "12s")
-        return _Resp("ok")
+        raise _erro_429("Quota exceeded for metric generate_content_free_tier_requests", "12s")
 
     monkeypatch.setattr(gemini_service.genai, "Client", _FakeClient)
     monkeypatch.setattr(_FakeModels, "generate_content", gerar)
     monkeypatch.setattr(gemini_service.time, "sleep", esperas.append)
     _FakeClient.result = None
-    servico = GeminiService(Settings(GEMINI_MAX_TENTATIVAS=2, _env_file=None), "chave-teste")
-    assert servico.gerar_texto("pergunta") == "ok"
-    assert esperas == [12.0] and len(chamadas) == 2
+    servico = GeminiService(Settings(GEMINI_MAX_TENTATIVAS=4, _env_file=None), "chave-teste")
+    with pytest.raises(GeminiError) as info:
+        if operacao == "extracao":
+            servico.gerar_json(b"%PDF-", "p")
+        else:
+            servico.gerar_texto("pergunta")
+    assert info.value.status_code == 429 and "12 s" in info.value.message
+    assert len(chamadas) == 1 and esperas == []
+
+
+def test_503_espera_pelo_menos_2_s_entre_tentativas(servico, monkeypatch):
+    esperas = []
+    monkeypatch.setattr(gemini_service.time, "sleep", esperas.append)
+    _FakeClient.result = errors.ServerError(503, {"error": {"message": "high demand"}})
+    with pytest.raises(GeminiError):
+        servico.gerar_json(b"%PDF-", "p")
+    assert esperas == [2.0, 4.0, 8.0]
 
 
 def test_429_de_cota_diaria_nao_repete_e_explica(servico):
@@ -290,67 +329,3 @@ def test_registra_tokens_usados(servico):
     servico._get_client().models.generate_content = lambda **kw: resp
     assert servico.gerar_texto("pergunta") == "resposta"
     assert servico.uso["entrada"] == 1200 and servico.uso["total"] == 1380 and servico.uso["chamadas_llm"] == 1
-
-
-def _servico_com_reserva(monkeypatch, gerar, reserva="modelo-reserva"):
-    monkeypatch.setattr(gemini_service.genai, "Client", _FakeClient)
-    monkeypatch.setattr(gemini_service.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(_FakeModels, "generate_content", gerar)
-    _FakeClient.result = None
-    settings = Settings(
-        GEMINI_MODEL="modelo-x", GEMINI_MAX_TENTATIVAS=2, GEMINI_MODELO_RESERVA=reserva, _env_file=None
-    )
-    return GeminiService(settings, "chave-teste")
-
-
-def test_503_persistente_usa_o_modelo_reserva(monkeypatch):
-    chamadas = []
-
-    def gerar(self, **kwargs):
-        chamadas.append((kwargs["model"], kwargs["config"].thinking_config))
-        if kwargs["model"] == "modelo-x":
-            raise errors.ServerError(503, {"error": {"message": "high demand"}})
-        return _Resp('{"ok": true}')
-
-    servico = _servico_com_reserva(monkeypatch, gerar)
-    assert servico.gerar_json(b"%PDF-", "p") == '{"ok": true}'
-    # 2 tentativas no principal (com thinking) e 1 no reserva (sem thinking_level, que modelos antigos recusam).
-    assert [m for m, _ in chamadas] == ["modelo-x", "modelo-x", "modelo-reserva"]
-    assert chamadas[0][1] is not None and chamadas[-1][1] is None
-    assert servico.modelo_usado == "modelo-reserva"
-
-
-def test_reserva_tambem_sobrecarregado_mostra_erro_do_principal(monkeypatch):
-    def gerar(self, **kwargs):
-        raise errors.ServerError(503, {"error": {"message": "high demand"}})
-
-    servico = _servico_com_reserva(monkeypatch, gerar)
-    with pytest.raises(GeminiError) as info:
-        servico.gerar_json(b"%PDF-", "p")
-    assert info.value.status_code == 503
-    assert "modelo-x" in info.value.message
-
-
-def test_reserva_nao_e_usado_em_erro_que_nao_e_sobrecarga(monkeypatch):
-    chamadas = []
-
-    def gerar(self, **kwargs):
-        chamadas.append(kwargs["model"])
-        raise errors.ClientError(400, {"error": {"message": "pdf ruim"}})
-
-    servico = _servico_com_reserva(monkeypatch, gerar)
-    with pytest.raises(GeminiError) as info:
-        servico.gerar_json(b"%PDF-", "p")
-    assert info.value.status_code == 422
-    assert chamadas == ["modelo-x"]
-
-
-def test_consulta_rag_tambem_usa_o_modelo_reserva(monkeypatch):
-    def gerar(self, **kwargs):
-        if kwargs["model"] == "modelo-x":
-            raise errors.ServerError(503, {"error": {"message": "high demand"}})
-        return _Resp("resposta")
-
-    servico = _servico_com_reserva(monkeypatch, gerar)
-    assert servico.gerar_texto("pergunta") == "resposta"
-    assert servico.modelo_usado == "modelo-reserva"

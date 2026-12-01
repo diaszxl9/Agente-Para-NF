@@ -21,8 +21,6 @@ class Settings(BaseSettings):
     GEMINI_TIMEOUT_SECONDS: int = 120  
     GEMINI_MAX_TENTATIVAS: int = 1  
     GEMINI_NIVEL_RACIOCINIO: str = "minimal"
-    # Modelo usado quando o GEMINI_MODEL segue sobrecarregado (503 "high demand") após as tentativas. Vazio = desligado.
-    GEMINI_MODELO_RESERVA: str = "gemini-2.5-flash"
     GEMINI_TEMPO_MAXIMO_SECONDS: int = 240
     # RAG com embeddings: modelo de embeddings do Gemini e tamanho dos vetores guardados no banco.
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
